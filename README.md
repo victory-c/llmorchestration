@@ -147,7 +147,7 @@ src/
     cost/              estimateCost, enforceLimits, logUsage
     media/             storyboard, scene render, ffmpeg pipeline, audio gen
     tts/               provider abstraction (mock + ElevenLabs)
-    storage/           local / vercel-blob / supabase / s3 / r2
+    storage/           local / vercel-blob (supabase / s3 / r2 stubbed)
     db/                Drizzle schema + queries + pglite test harness
     scenarios/         8 starter templates + builder
     store/             repository pattern (memory + DB stores)

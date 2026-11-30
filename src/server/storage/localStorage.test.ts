@@ -31,6 +31,18 @@ describe("localStorage (dev-only)", () => {
     ).rejects.toThrow(/Invalid storage key/);
   });
 
+  it("rejects absolute keys that escape the media root", async () => {
+    await expect(
+      localStorage.put("/etc/passwd", new Uint8Array([1]), "text/plain"),
+    ).rejects.toThrow(/Invalid storage key/);
+  });
+
+  it("accepts keys that merely contain '..' inside a segment", async () => {
+    const k = "__tests__/clip..v2.bin";
+    await localStorage.put(k, new Uint8Array([1]), "application/octet-stream");
+    await localStorage.delete(k);
+  });
+
   it("delete removes the file and is idempotent", async () => {
     const k = "__tests__/delete-me.bin";
     await localStorage.put(k, new Uint8Array([1, 2, 3]), "application/octet-stream");

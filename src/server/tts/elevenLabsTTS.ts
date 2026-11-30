@@ -21,14 +21,23 @@ export class ElevenLabsHTTPError extends Error {
   }
 }
 
+// Must match the bitrate requested by the synthesize URL.
+// 128 kbps = 16,000 bytes/sec.
+const MP3_BYTES_PER_SECOND = 16_000;
+
 function estimateDurationMs(bytes: Uint8Array, fallbackText: string): number {
-  // MP3 rate at eleven_turbo_v2_5 default is ~32kbps → 4000 bytes/sec.
-  // We don't parse the frame, so approximate: duration = bytes / 4000.
-  const byteDuration = Math.round((bytes.byteLength / 4000) * 1000);
+  const byteDuration = Math.round(
+    (bytes.byteLength / MP3_BYTES_PER_SECOND) * 1000,
+  );
   if (byteDuration > 0) return byteDuration;
   // Fallback when bytes are unexpectedly small.
   return Math.max(500, Math.round((fallbackText.length / 15) * 1000));
 }
+
+export const ELEVENLABS_INTERNALS = {
+  estimateDurationMs,
+  MP3_BYTES_PER_SECOND,
+};
 
 export const elevenLabsTTS: TTSProvider = {
   async synthesize(request: TTSRequest): Promise<TTSResponse> {

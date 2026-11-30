@@ -125,12 +125,13 @@ export const memoryQueue: JobQueue = {
     s.set(jobId, { ...job, lockedAt: Date.now() });
   },
 
-  async cancelJobsForRun(runId: string) {
+  async cancelJobsForRun(runId: string, options) {
     const s = store();
     let count = 0;
     for (const job of s.values()) {
       const pid = (job.payloadJson as { runId?: string }).runId;
       if (pid !== runId) continue;
+      if (options?.exceptJobId && job.id === options.exceptJobId) continue;
       if (job.status === "queued" || job.status === "processing") {
         s.set(job.id, {
           ...job,

@@ -51,11 +51,11 @@ export function estimateRunCost(
   const systemChars = input.systemPromptCharsPerActor ?? 1500;
   const transcriptChars = input.recentTranscriptCharsPerRound ?? 800;
 
-  const perRoundInputTokensActor = approxTokens(
-    `${" ".repeat(systemChars)}${" ".repeat(transcriptChars)}`,
+  const perRoundInputTokensActor = Math.ceil(
+    (systemChars + transcriptChars) / CHARS_PER_TOKEN,
   );
-  const perRoundInputTokensJudge = approxTokens(
-    `${" ".repeat(systemChars)}${" ".repeat(transcriptChars * 2)}`,
+  const perRoundInputTokensJudge = Math.ceil(
+    (systemChars + transcriptChars * 2) / CHARS_PER_TOKEN,
   );
 
   const perParticipant: Record<string, number> = {};

@@ -16,11 +16,16 @@ function publicRoot(): string {
 }
 
 function resolveKey(key: string): string {
-  // Prevent path traversal — keys must not include ".." segments.
-  if (key.includes("..")) {
-    throw new Error(`Invalid storage key (contains ..): ${key}`);
+  // Reject anything that, after normalization, escapes publicRoot. Substring
+  // matching on ".." both over-rejects (e.g. "foo..bar") and misses encoded
+  // traversal; checking the resolved path is the actual invariant.
+  const root = publicRoot();
+  const resolved = path.resolve(root, key);
+  const rel = path.relative(root, resolved);
+  if (rel === ".." || rel.startsWith(`..${path.sep}`) || path.isAbsolute(rel)) {
+    throw new Error(`Invalid storage key (escapes media root): ${key}`);
   }
-  return path.join(publicRoot(), key);
+  return resolved;
 }
 
 async function ensureDir(filePath: string): Promise<void> {
