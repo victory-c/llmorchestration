@@ -1,7 +1,7 @@
 {
   "$schema": "https://openapi.vercel.sh/vercel.json",
   "functions": {
-    "src/app/api/runs/[id]/video/route.ts": {
+    "src/app/api/jobs/tick/route.ts": {
       "maxDuration": 300
     }
   }

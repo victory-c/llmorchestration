@@ -17,11 +17,12 @@ export async function GET(
     return new Response("Run not found", { status: 404 });
   }
   const md = exportRunMarkdown(run);
+  const safeName = `run-${encodeURIComponent(runId)}.md`;
   return new Response(md, {
     status: 200,
     headers: {
       "Content-Type": "text/markdown; charset=utf-8",
-      "Content-Disposition": `attachment; filename="run-${runId}.md"`,
+      "Content-Disposition": `attachment; filename="${safeName}"`,
     },
   });
 }

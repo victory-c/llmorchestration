@@ -12,14 +12,24 @@ import {
 import { estimateRunCost } from "@/server/cost/estimateCost";
 import { moderateActorOutput, MODERATION_OUTPUT_FLAG_THRESHOLD } from "@/server/safety/moderateOutput";
 import { incrementModerationFlags } from "@/server/jobs/moderationDb";
-import { logSafetyEvent, sumActualCostUsd } from "@/server/cost/logUsage";
-import type { RunState } from "@/server/engine/types";
+import { logSafetyEvent } from "@/server/cost/logUsage";
+import type { RunState, TranscriptMessage } from "@/server/engine/types";
 import { getTTSProvider } from "@/server/tts";
 import { getStorage } from "@/server/storage";
 import { getMediaAssets } from "@/server/media";
 import { generateAudioForRun } from "@/server/media/generateAudio";
 import { generateVideoForRun } from "@/server/media/generateVideo";
 import type { VideoStyle } from "@/server/media/storyboard";
+
+// Source of truth for the mid-run cost cap. Summing persisted transcript
+// messages survives across serverless worker invocations; the in-memory
+// usage-event log (sumActualCostUsd) starts empty in every fresh process, so
+// the cap never tripped on Vercel. Exported for tests.
+export function sumPersistedRunCost(messages: TranscriptMessage[]): number {
+  let total = 0;
+  for (const m of messages) total += m.estimatedCostUsd ?? 0;
+  return total;
+}
 
 function judgeModelIdForRun(): string {
   const env = getEnv();
@@ -49,7 +59,7 @@ async function handleRunRound(job: Job): Promise<void> {
   }
 
   if (env.MODEL_GATEWAY_PROVIDER !== "mock") {
-    const actualCost = sumActualCostUsd(runId);
+    const actualCost = sumPersistedRunCost(stored.messages);
     const nextRoundEstimate = estimateRunCost({
       scenario: stored.scenario,
       participants: stored.state.participants.filter((p) => p.status === "active"),
@@ -123,7 +133,10 @@ async function handleRunRound(job: Job): Promise<void> {
           terminationReason: "moderation_block",
         };
         await store.updateRunState(runId, blocked);
-        await queue.cancelJobsForRun(runId);
+        // Exclude the job currently executing: drain.ts marks it completed
+        // after this handler returns, so cancelling it here would only be
+        // overwritten and leave an inconsistent status trail.
+        await queue.cancelJobsForRun(runId, { exceptJobId: job.id });
         return;
       }
     }

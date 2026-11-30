@@ -130,6 +130,22 @@ describe("memoryQueue", () => {
     expect(stats.queued).toBe(1);
   });
 
+  it("leaves the excepted job alone when cancelling a run", async () => {
+    const current = await memoryQueue.enqueue({
+      type: "run-round",
+      payload: { runId: "a" },
+    });
+    await memoryQueue.enqueue({
+      type: "run-round",
+      payload: { runId: "a" },
+    });
+    const cancelled = await memoryQueue.cancelJobsForRun("a", {
+      exceptJobId: current.id,
+    });
+    expect(cancelled).toBe(1);
+    expect((await memoryQueue.getJob(current.id))?.status).toBe("queued");
+  });
+
   it("reports an active job per run and type until it finishes", async () => {
     const job = await memoryQueue.enqueue({
       type: "generate-audio",

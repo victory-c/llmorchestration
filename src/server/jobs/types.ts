@@ -80,7 +80,10 @@ export interface JobQueue {
 
   renewLease(jobId: string, workerId: string): Promise<void>;
 
-  cancelJobsForRun(runId: string): Promise<number>;
+  cancelJobsForRun(
+    runId: string,
+    options?: { exceptJobId?: string },
+  ): Promise<number>;
 
   // True when a queued or processing job of `type` exists for the run.
   hasActiveJobForRun(runId: string, type: JobType): Promise<boolean>;

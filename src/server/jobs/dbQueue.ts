@@ -1,5 +1,5 @@
 import { nanoid } from "nanoid";
-import { and, eq, inArray, or, sql, isNull, lt } from "drizzle-orm";
+import { and, eq, inArray, ne, or, sql, isNull, lt } from "drizzle-orm";
 import { getDb, type Db } from "@/server/db/client";
 import { jobs as jobsTable } from "@/server/db/schema";
 import type {
@@ -121,27 +121,26 @@ export const dbQueue: JobQueue = {
   },
 
   async failJob(jobId: string, error: string, { maxAttempts }) {
-    const row = await db().query.jobs.findFirst({
-      where: eq(jobsTable.id, jobId),
-    });
-    if (!row) return { status: "failed" as JobStatus, attempts: 0 };
-    const failed = row.attempts >= maxAttempts;
+    // Compute the new status from the current persisted `attempts` value in a
+    // single statement so a concurrent stale-lease reclaim cannot race with
+    // the failure path.
     const now = new Date();
     const [updated] = await db()
       .update(jobsTable)
       .set({
-        status: failed ? "failed" : "queued",
+        status: sql`CASE WHEN ${jobsTable.attempts} >= ${maxAttempts} THEN 'failed' ELSE 'queued' END`,
         lastError: error,
         lockedBy: null,
         lockedAt: null,
-        runAfter: failed ? row.runAfter : now,
-        completedAt: failed ? now : null,
+        runAfter: sql`CASE WHEN ${jobsTable.attempts} >= ${maxAttempts} THEN ${jobsTable.runAfter} ELSE ${now.toISOString()}::timestamptz END`,
+        completedAt: sql`CASE WHEN ${jobsTable.attempts} >= ${maxAttempts} THEN ${now.toISOString()}::timestamptz ELSE NULL END`,
       })
       .where(eq(jobsTable.id, jobId))
       .returning();
+    if (!updated) return { status: "failed" as JobStatus, attempts: 0 };
     return {
-      status: (updated?.status ?? "failed") as JobStatus,
-      attempts: updated?.attempts ?? row.attempts,
+      status: updated.status as JobStatus,
+      attempts: updated.attempts,
     };
   },
 
@@ -154,8 +153,15 @@ export const dbQueue: JobQueue = {
       );
   },
 
-  async cancelJobsForRun(runId: string) {
+  async cancelJobsForRun(runId: string, options) {
     const now = new Date();
+    const conditions = [
+      or(eq(jobsTable.status, "queued"), eq(jobsTable.status, "processing")),
+      sql`${jobsTable.payloadJson}->>'runId' = ${runId}`,
+    ];
+    if (options?.exceptJobId) {
+      conditions.push(ne(jobsTable.id, options.exceptJobId));
+    }
     const result = await db()
       .update(jobsTable)
       .set({
@@ -164,12 +170,7 @@ export const dbQueue: JobQueue = {
         lockedAt: null,
         completedAt: now,
       })
-      .where(
-        and(
-          or(eq(jobsTable.status, "queued"), eq(jobsTable.status, "processing")),
-          sql`${jobsTable.payloadJson}->>'runId' = ${runId}`,
-        ),
-      )
+      .where(and(...conditions))
       .returning({ id: jobsTable.id });
     return result.length;
   },
