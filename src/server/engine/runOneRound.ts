@@ -126,6 +126,9 @@ export async function runOneRound(
   });
 
   let judgeOutput;
+  // Persisted on the judge message so the mid-run cost cap (which sums
+  // persisted transcript costs) includes judge calls, repair retry included.
+  let judgeCostUsd = 0;
   try {
     const raw = await deps.gateway.generate(judgeRequest);
     // Ensure estimatedCostUsd is present; compute if the gateway omitted it
@@ -138,6 +141,7 @@ export async function runOneRound(
         judgeUsage.outputTokens ?? approxTokens(raw.content),
       );
     }
+    judgeCostUsd += judgeUsage.estimatedCostUsd ?? 0;
     logModelCall({
       runId,
       provider: raw.provider,
@@ -161,6 +165,24 @@ export async function runOneRound(
         ],
       };
       const retry = await deps.gateway.generate(repairRequest);
+      const retryUsage = retry.usage ?? {};
+      if (retryUsage.estimatedCostUsd === undefined) {
+        const retryInput = `${repairRequest.systemPrompt ?? ""}\n${repairRequest.messages.map((m) => m.content).join("\n")}`;
+        retryUsage.estimatedCostUsd = estimateCallCost(
+          retry.model,
+          retryUsage.inputTokens ?? approxTokens(retryInput),
+          retryUsage.outputTokens ?? approxTokens(retry.content),
+        );
+      }
+      judgeCostUsd += retryUsage.estimatedCostUsd ?? 0;
+      logModelCall({
+        runId,
+        provider: retry.provider,
+        modelId: retry.model,
+        usage: retryUsage,
+        latencyMs: retry.latencyMs,
+        metadata: { role: "judge", repair: true },
+      });
       const second = validateJudgeOutput(retry.content);
       judgeOutput = second.ok
         ? second.value
@@ -185,6 +207,7 @@ export async function runOneRound(
     speakerType: "judge",
     displayName: "Judge",
     content: judgeOutput.roundSummary,
+    estimatedCostUsd: judgeCostUsd,
     createdAt: now().toISOString(),
   };
   await deps.store.appendMessage(runId, judgeMessage);

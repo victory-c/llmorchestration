@@ -12,7 +12,7 @@ import {
 import { estimateRunCost } from "@/server/cost/estimateCost";
 import { moderateActorOutput, MODERATION_OUTPUT_FLAG_THRESHOLD } from "@/server/safety/moderateOutput";
 import { incrementModerationFlags } from "@/server/jobs/moderationDb";
-import { logSafetyEvent } from "@/server/cost/logUsage";
+import { logSafetyEvent, sumActualCostUsd } from "@/server/cost/logUsage";
 import type { RunState, TranscriptMessage } from "@/server/engine/types";
 import { getTTSProvider } from "@/server/tts";
 import { getStorage } from "@/server/storage";
@@ -59,7 +59,13 @@ async function handleRunRound(job: Job): Promise<void> {
   }
 
   if (env.MODEL_GATEWAY_PROVIDER !== "mock") {
-    const actualCost = sumPersistedRunCost(stored.messages);
+    // Persisted transcript cost is authoritative across workers; the
+    // in-process usage log can only add coverage (e.g. calls whose message
+    // was never persisted), so take the larger of the two.
+    const actualCost = Math.max(
+      sumPersistedRunCost(stored.messages),
+      sumActualCostUsd(runId),
+    );
     const nextRoundEstimate = estimateRunCost({
       scenario: stored.scenario,
       participants: stored.state.participants.filter((p) => p.status === "active"),
